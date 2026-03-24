@@ -1,55 +1,65 @@
-import React, { Suspense, useEffect, useRef } from 'react'
+import React, { Suspense, useEffect, useRef, useMemo, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
-import { PerspectiveCamera } from '@react-three/drei'
+import { PerspectiveCamera, PerformanceMonitor, AdaptiveDpr } from '@react-three/drei'
 import * as THREE from 'three'
 import gsap from 'gsap'
 
-import { useJourneyStore, getPhase } from './store/useJourneyStore'
+import { useJourneyStore } from './store/useJourneyStore'
 import { useScrollEngine } from './hooks/useScrollEngine'
+import { useAudioEngine } from './hooks/useAudioEngine'
 import { Starship } from './components/scene/Starship'
 import { Particles } from './components/scene/Particles'
 import { Environment } from './components/scene/Environment'
+import { PostFX } from './components/scene/PostFX'
 import BeatCard from './components/ui/BeatCard'
 import { HUD } from './components/ui/HUD'
 import { ScrollIndicator } from './components/ui/ScrollIndicator'
-import { BEATS } from './data/journeyBeats'
+import { BEATS, SCROLL_HEIGHT_VH } from './data/journeyBeats'
 
+/**
+ * CameraController implements a cinematic splined path for both position and lookAt.
+ * This eliminates snapping and fragmented if/else logic.
+ */
 function CameraController() {
-  const { scrollProgress } = useJourneyStore()
-  
+  const scrollProgress = useJourneyStore((state) => state.scrollProgress)
+  const currentLookAt = useRef(new THREE.Vector3(0, 0, 0))
+
+  // Define position spline with 5 narrative-driven control points
+  const positionCurve = useMemo(() => {
+    return new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -6, 20),   // p=0.00: Launch Pad
+      new THREE.Vector3(14, 3, 0),    // p=0.25: Earth Orbit achieved
+      new THREE.Vector3(8, 2, 12),    // p=0.55: Deep Space / Cruise
+      new THREE.Vector3(2, -3, 5),    // p=0.80: Descent / Aerobraking
+      new THREE.Vector3(5, -1.5, 8)   // p=1.00: Mars Surface Exploration
+    ])
+  }, [])
+
+  // Define lookAt spline with 5 matching control points
+  const lookAtCurve = useMemo(() => {
+    return new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),     // Launch
+      new THREE.Vector3(0, 2, 0),     // Orbital survey
+      new THREE.Vector3(0, 0, 0),     // Cruise
+      new THREE.Vector3(0, -5, 0),    // Landing burn
+      new THREE.Vector3(0, -4, 0)     // Rover exploration
+    ])
+  }, [])
+
   useFrame((state) => {
-    const p = scrollProgress
+    const t = scrollProgress
     const camera = state.camera
 
-    if (p < 0.215) {
-      // Phase 1: Launch
-      camera.position.lerp(new THREE.Vector3(0, -6, 20), 0.1)
-      const targetRotation = new THREE.Euler(0.1, 0, 0)
-      camera.quaternion.slerp(new THREE.Quaternion().setFromEuler(targetRotation), 0.1)
-    } else if (p < 0.50) {
-      // Phase 2: Cruise
-      const t = (p - 0.215) / 0.285
-      const angle = THREE.MathUtils.lerp(0, Math.PI / 3, t)
-      const orbitPos = new THREE.Vector3(Math.sin(angle) * 15, 0, Math.cos(angle) * 15)
-      camera.position.lerp(orbitPos, 0.05)
-      const targetLook = new THREE.Vector3(0, 0, 0)
-      const currentLookAt = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position)
-      currentLookAt.lerp(targetLook, 0.1)
-      camera.lookAt(currentLookAt)
-    } else if (p < 0.714) {
-      // Phase 3: Descent
-      const t = (p - 0.50) / 0.214
-      const targetPos = new THREE.Vector3(0, -6 + t * 2, 10 - t * 4)
-      camera.position.lerp(targetPos, 0.1)
-      camera.lookAt(0, -5, 0)
-    } else {
-      // Phase 4: Surface
-      const targetPos = new THREE.Vector3(Math.sin(state.clock.elapsedTime * 0.1) * 2, -4, 5)
-      camera.position.lerp(targetPos, 0.05)
-      camera.lookAt(0, -4, 0)
-    }
+    // Sample curves at current normalized scroll position
+    const camPos = positionCurve.getPoint(t)
+    const lookTarget = lookAtCurve.getPoint(t)
+
+    // Smooth interpolation (lerp lag) to prevent jitter and add physical weight
+    camera.position.lerp(camPos, 0.06)
+    currentLookAt.current.lerp(lookTarget, 0.06)
+    camera.lookAt(currentLookAt.current)
   })
-  
+
   return null
 }
 
@@ -57,7 +67,6 @@ function Hero() {
   const container = useRef()
   
   useEffect(() => {
-    // 1.2s staggered fade in
     gsap.fromTo(container.current.children, 
       { opacity: 0, y: 30 },
       { opacity: 1, y: 0, duration: 1.2, stagger: 0.2, ease: 'power3.out', delay: 0.1 }
@@ -78,27 +87,54 @@ function Hero() {
 }
 
 export default function JourneyPage() {
-  useScrollEngine() // Initialize precise length tuning, attachement and Zustand synchronization
+  useScrollEngine()
+  const { update: updateAudio } = useAudioEngine()
+  const scrollProgress = useJourneyStore((state) => state.scrollProgress)
+  const [dpr, setDpr] = useState(1)
+
+  // Determine effective height based on viewport for mobile optimization (Pillar 4b)
+  const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+  const effectiveHeight = isMobile ? Math.round(SCROLL_HEIGHT_VH * 0.5) : SCROLL_HEIGHT_VH
+
+  // Sync audio with scroll progress
+  useEffect(() => {
+    updateAudio(scrollProgress)
+  }, [scrollProgress, updateAudio])
 
   return (
     <>
       <div className="fixed inset-0 z-0 bg-[#000] pointer-events-none">
-        <Canvas dpr={(typeof window !== 'undefined' && window.innerWidth <= 768) ? 1 : [1, 2]}>
-          <PerspectiveCamera makeDefault position={[0, -5, 20]} fov={50} />
-          <CameraController />
-          <Suspense fallback={null}>
-            <Starship />
-            <Particles />
-            <Environment />
-          </Suspense>
+        <Canvas dpr={dpr}>
+          {/* PerformanceMonitor handles automatic DPR throttling (Pillar 2a) */}
+          <PerformanceMonitor
+            onIncline={() => setDpr(Math.min(2, dpr + 0.5))}
+            onDecline={() => setDpr(Math.max(0.2, dpr - 0.2))}
+          >
+            <AdaptiveDpr pixelated />
+            <PerspectiveCamera makeDefault fov={50} />
+            <CameraController />
+            
+            <Suspense fallback={null}>
+              <Starship />
+              <Particles />
+              <Environment />
+            </Suspense>
+            
+            {/* Cinematic post-processing layer restored after environment stabilization */}
+            <PostFX />
+          </PerformanceMonitor>
         </Canvas>
       </div>
 
       <HUD />
       <ScrollIndicator />
 
-      {/* 2800vh explicitly forced constraint per instruction */}
-      <div id="scroll-container" className="relative z-10 w-full" style={{ height: '2800vh' }}>
+      {/* Dynamic scroll height controlled by mission beats and device type (Pillar 4a) */}
+      <div 
+        id="scroll-container" 
+        className="relative z-10 w-full" 
+        style={{ height: `${effectiveHeight}vh` }}
+      >
         <Hero />
         {BEATS.map((beat) => (
           <BeatCard key={beat.id} {...beat} />

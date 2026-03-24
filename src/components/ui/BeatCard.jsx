@@ -1,71 +1,109 @@
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useEffect, useState, useMemo } from 'react'
 import gsap from 'gsap'
-import ScrollTrigger from 'gsap/ScrollTrigger'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { VH_MULTIPLIER } from '../../data/journeyBeats'
 
 gsap.registerPlugin(ScrollTrigger)
 
+/**
+ * BeatCard component renders narrative overlays with high-end GSAP entrance animations.
+ * It features a performance-optimized unmounting strategy for long-scroll sessions.
+ */
 const BeatCard = React.memo(({ vh, side, eyebrow, headline, body, pills, variant, persist }) => {
   const containerRef = useRef()
-  const h2Ref = useRef()
+  const headlineRef = useRef()
+  const bodyRef = useRef()
+  const pillsRef = useRef()
+  
   const [mounted, setMounted] = useState(false)
 
-  // Intersection Observer to lazy mount GSAP ScrollTrigger (performance rule)
+  // PILLAR 2: Intersection Observer with 150vh proximity window for component unmounting.
   useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-
-    // Viewport is 100vh. A 600vh proximity window means rootMargin: '300% 0px' (300vh top/bottom)
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !mounted) {
-        setMounted(true)
-      }
-    }, {
-      rootMargin: '300% 0px'
-    })
-
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [mounted])
-
-  // GSAP scroll setup once mounted
-  useEffect(() => {
-    if (!mounted || !containerRef.current) return
-    const card = containerRef.current
-    
-    // Set initial state so it doesn't flicker before ScrollTrigger catches it
-    gsap.set(card, { opacity: 0, y: 32 })
-
+    // We create a ghost element in the DOM to keep the observer target stable 
+    // even when the card itself is unmounted. 
+    // However, for this implementation, we'll monitor the container position.
     const st = ScrollTrigger.create({
-      trigger: card,
-      start: 'top 85%',
-      end: persist ? `+=${persist}vh` : 'bottom 20%',
-      onEnter: () => {
-        gsap.to(card, { opacity: 1, y: 0, duration: 0.7, ease: 'power2.out' })
-        if (h2Ref.current) {
-          h2Ref.current.style.animation = 'none'
-          requestAnimationFrame(() => h2Ref.current.style.animation = 'glitch 450ms ease-out forwards')
+      trigger: `#beat-spacer-${vh}`,
+      start: 'top 250%', // 150vh buffer below viewport
+      end: 'bottom -150%', // 150vh buffer above viewport
+      onToggle: (self) => {
+        if (self.isActive) {
+          setMounted(true)
+        } else if (self.progress === 1) {
+          // Unmount if we've scrolled past the 150% threshold
+          setMounted(false)
         }
-      },
-      onLeave: () => gsap.to(card, { opacity: 0, duration: 0.4 }),
-      onEnterBack: () => gsap.to(card, { opacity: 1, y: 0, duration: 0.4 }),
-      onLeaveBack: () => gsap.to(card, { opacity: 0, y: 16, duration: 0.3 })
+      }
     })
 
     return () => st.kill()
+  }, [vh])
+
+  // PILLAR 3: GSAP Scrollytelling animations for text reveal.
+  useEffect(() => {
+    if (!mounted || !containerRef.current) return
+    
+    const card = containerRef.current
+    const words = card.querySelectorAll('.headline-word')
+    const pillsList = card.querySelectorAll('.pill-item')
+    
+    const tl = gsap.timeline({
+      scrollTrigger: {
+        trigger: card,
+        start: 'top 85%',
+        end: persist ? `+=${persist}vh` : 'bottom 20%',
+        toggleActions: 'play reverse play reverse',
+      }
+    })
+
+    // 1. Fade the whole card in slightly
+    tl.to(card, { opacity: 1, duration: 0.2 }, 0)
+
+    // 2. Headline masked reveal (PILLAR 3c)
+    tl.to(words, {
+      y: '0%',
+      stagger: 0.06,
+      duration: 0.7,
+      ease: 'power3.out',
+      onComplete: () => {
+        // Trigger glitch effect after text reveal completes
+        if (headlineRef.current) {
+          headlineRef.current.classList.add('animate-glitch-fast')
+          setTimeout(() => headlineRef.current?.classList.remove('animate-glitch-fast'), 1000)
+        }
+      }
+    }, 0)
+
+    // 3. Body text fade with 0.3s delay after headline completes
+    tl.fromTo(bodyRef.current, 
+      { opacity: 0 },
+      { opacity: 1, duration: 0.8, ease: 'power2.out' },
+      "+=0.3"
+    )
+
+    // 4. Pills stagger entrance
+    if (pillsList.length > 0) {
+      tl.fromTo(pillsList,
+        { opacity: 0, y: 8 },
+        { opacity: 1, y: 0, stagger: 0.05, duration: 0.4, ease: 'power2.out' },
+        0.5
+      )
+    }
+
+    return () => tl.kill()
   }, [mounted, persist])
 
   const ParentingStyles = side === 'left' ? 'left-[8vw]' : side === 'right' ? 'right-[8vw]' : 'left-0 right-0 mx-auto text-center'
   
-  // Dynamic tailwind string generator mapping our variants (glass effects are completely bypassed on mobile per instructions)
   const getContainerStyles = () => {
-    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768
-    const baseGlass = `absolute ${ParentingStyles} w-full text-white z-10 transition-colors pointer-events-auto`
+    const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+    const baseGlass = `absolute ${ParentingStyles} w-full text-white z-10 pointer-events-auto opacity-0`
     const glassEffects = isMobile 
       ? 'bg-[#08080c]/90' 
       : 'bg-[rgba(8,8,12,0.72)] backdrop-blur-[16px] saturate-[1.4]'
     
     if (variant === 'fullwidth' || variant === 'fullwidth_line' || variant === 'cta') {
-      return `absolute left-0 right-0 text-center text-white px-4 w-full flex flex-col items-center justify-center pointer-events-auto`
+      return `absolute left-0 right-0 text-center text-white px-4 w-full flex flex-col items-center justify-center pointer-events-auto opacity-0`
     }
     
     if (variant === 'quote') {
@@ -76,66 +114,79 @@ const BeatCard = React.memo(({ vh, side, eyebrow, headline, body, pills, variant
       return `${baseGlass} max-w-[480px] p-8 pb-6 rounded-xl border-[0.5px] border-[#FF8C00]/35 ${glassEffects}`
     }
 
-    // Default Glass
     return `${baseGlass} max-w-[480px] p-8 pb-6 rounded-xl border-[0.5px] border-white/10 ${glassEffects}`
   }
 
+  // Pre-split headline for masked reveal effect
+  const splitHeadline = useMemo(() => {
+    if (!headline) return null
+    return headline.split(' ').map((word, i) => (
+      <span key={i} className="inline-block overflow-hidden mr-[0.25em] last:mr-0">
+        <span className="headline-word inline-block translate-y-[110%]">
+          {word}
+        </span>
+      </span>
+    ))
+  }, [headline])
+
   return (
-    <div ref={containerRef} className={getContainerStyles()} style={{ top: `${vh}vh` }}>
-      {eyebrow && <p className="text-[11px] uppercase tracking-[0.12em] text-white/40 mb-2">{eyebrow}</p>}
-      
-      {variant === 'quote' ? (
-        <blockquote className="text-3xl italic font-light text-white mb-4 leading-tight font-space">
-          {body.split('\n').map((line, i) => <span key={i} className={i !== 0 ? 'block text-sm text-white/50 mt-4 not-italic font-sans tracking-wide' : ''}>{line}</span>)}
-        </blockquote>
-      ) : variant === 'fullwidth_line' ? (
-        <>
-          <hr className="border-white/20 w-32 mx-auto mb-6" />
-          <h2 ref={h2Ref} className="text-[4rem] md:text-[6rem] font-bold text-white mb-4 uppercase tracking-widest font-space">{headline}</h2>
-          <div className="text-xl leading-relaxed text-white/60 mb-8 max-w-2xl mx-auto space-y-2">
-            {body.split('\n').map((line, i) => <p key={i}>{line}</p>)}
-          </div>
-          <hr className="border-white/20 w-32 mx-auto mt-6" />
-        </>
-      ) : variant === 'fullwidth' ? (
-        <>
-          <h2 ref={h2Ref} className="text-[4rem] md:text-[6rem] font-bold text-white mb-4 uppercase tracking-widest font-space leading-[1]">{headline}</h2>
-          <p className="text-xl text-white/50 max-w-2xl mx-auto">{body}</p>
-        </>
-      ) : variant === 'cta' ? (
-        <>
-          <h2 ref={h2Ref} className="text-[3.5rem] font-bold text-white mb-6 font-space">{headline}</h2>
-          <p className="text-lg text-white/70 max-w-xl mx-auto mb-10">{body}</p>
-          <button className="bg-white text-black px-8 py-4 uppercase tracking-widest font-semibold hover:bg-gray-200 transition-colors mb-4 pointer-events-auto">Explore the Mission →</button>
-          <a href="#" className="block text-white/50 hover:text-white underline text-sm transition-colors mb-8 pointer-events-auto">Read the full mission brief</a>
-          <div className="flex gap-4">
-             {/* Static Social Icons */}
-             <div className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 cursor-pointer pointer-events-auto transition-colors" />
-             <div className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/40 cursor-pointer pointer-events-auto transition-colors" />
-          </div>
-        </>
-      ) : (
-        <>
-          <h2 ref={h2Ref} className="text-[28px] font-light text-white leading-[1.2] mb-3 font-space">{headline}</h2>
-          <p className="text-[15px] leading-[1.7] text-white/65 line-clamp-2 md:line-clamp-none cursor-pointer md:cursor-auto"
-             onClick={(e) => {
-               if (window.innerWidth <= 768) e.currentTarget.classList.remove('line-clamp-2')
-             }}
-          >
-            {body}
-          </p>
-          {pills && pills.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {pills.map((pill, i) => (
-                <span key={i} className="inline-flex items-center justify-center text-[11px] tracking-[0.06em] px-3 py-1 rounded-full border-[0.5px] border-white/15 text-white/50 bg-black/20 whitespace-nowrap">
-                  {pill}
+    <>
+      {/* Invisible spacer to maintain layout and scroll intersection when component is unmounted */}
+      <div 
+        id={`beat-spacer-${vh}`} 
+        className="absolute w-1 h-1 pointer-events-none" 
+        style={{ top: `${vh * VH_MULTIPLIER}vh` }} 
+      />
+
+      {mounted && (
+        <div ref={containerRef} className={getContainerStyles()} style={{ top: `${vh * VH_MULTIPLIER}vh` }}>
+          {eyebrow && <p className="text-[11px] uppercase tracking-[0.12em] text-white/40 mb-2">{eyebrow}</p>}
+          
+          {variant === 'quote' ? (
+            <blockquote ref={bodyRef} className="text-3xl italic font-light text-white mb-4 leading-tight font-space">
+              {body.split('\n').map((line, i) => (
+                <span key={i} className={i !== 0 ? 'block text-sm text-white/50 mt-4 not-italic font-sans tracking-wide' : ''}>
+                  {line}
                 </span>
               ))}
-            </div>
+            </blockquote>
+          ) : (
+            <>
+              <h2 ref={headlineRef} className={`font-space font-bold uppercase tracking-tight text-white mb-4 ${
+                variant?.includes('fullwidth') ? 'text-[4rem] md:text-[6rem] leading-[1]' : 'text-[28px] leading-[1.2]'
+              }`}>
+                {splitHeadline}
+              </h2>
+              
+              <p ref={bodyRef} className={`text-white/65 leading-relaxed ${
+                variant?.includes('fullwidth') ? 'max-w-2xl mx-auto text-xl' : 'text-[15px]'
+              }`}>
+                {body}
+              </p>
+
+              {pills && pills.length > 0 && (
+                <div ref={pillsRef} className={`mt-4 flex flex-wrap gap-2 ${variant?.includes('fullwidth') ? 'justify-center' : ''}`}>
+                  {pills.map((pill, i) => (
+                    <span key={i} className="pill-item inline-flex items-center px-3 py-1 rounded-full border-[0.5px] border-white/15 text-[11px] text-white/50 bg-white/5 whitespace-nowrap">
+                      {pill}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {variant === 'cta' && (
+                <div className="mt-10 flex flex-col items-center">
+                  <button className="bg-white text-black px-8 py-4 uppercase tracking-widest font-bold hover:invert transition-all duration-300">
+                    Initiate Surface Ops
+                  </button>
+                  <p className="mt-4 text-xs text-white/30 uppercase tracking-widest">End of Mission Log</p>
+                </div>
+              )}
+            </>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </>
   )
 })
 

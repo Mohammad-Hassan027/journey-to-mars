@@ -2,14 +2,20 @@ import React, { useRef, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { useJourneyStore } from '../../store/useJourneyStore'
+import { PHASE_PROGRESS } from '../../data/journeyBeats'
 
-const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768
-
+/**
+ * Particles component manages the environmental effects (launch smoke, starfield, sandstorms).
+ * It uses customized shaders to drive movement based on the misson phase.
+ */
 export function Particles() {
   const pointsRef = useRef()
   const linesRef = useRef()
   
-  const maxParticles = isMobile ? 3000 : 6000
+  // Adaptive particle count based on device performance profile
+  const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+  const maxParticles = isMobile ? 3000 : 7000
+
   const particlesGeometry = useMemo(() => {
     const geo = new THREE.BufferGeometry()
     const positions = new Float32Array(maxParticles * 3)
@@ -28,7 +34,7 @@ export function Particles() {
   const particlesMaterial = useMemo(() => new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uPhase: { value: 0 }, // 0: Launch (y-axis down), 1: Sandstorm (x-axis drift)
+      uPhase: { value: 0 }, // 0: Launch (y-axis), 1: Sandstorm (x-axis)
       uOpacity: { value: 0 },
       uColor: { value: new THREE.Color('#aaaaaa') }
     },
@@ -41,19 +47,18 @@ export function Particles() {
         float speed = mix(25.0, 15.0, uPhase);
         
         if (uPhase < 0.5) {
-          // Phase 1 (Smoke): Simulate upward movement by dropping particles down rapidly
-          pos.y -= uTime * speed * (aPhase + 0.5);
-          pos.y = mod(pos.y + 25.0, 50.0) - 25.0;
+          // Launch smoke: Rapid vertical descent simulation
+          float flow = uTime * speed * (aPhase + 0.5);
+          pos.y = mod(pos.y - flow + 25.0, 50.0) - 25.0;
         } else {
-          // Phase 3 (Sandstorm): Drifting horizontally across
-          pos.x -= uTime * speed * (aPhase + 0.5);
-          pos.x = mod(pos.x + 25.0, 50.0) - 25.0;
+          // Mars sandstorm: Horizontal drift
+          float flow = uTime * speed * (aPhase + 0.5);
+          pos.x = mod(pos.x - flow + 25.0, 50.0) - 25.0;
         }
 
         vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
         gl_Position = projectionMatrix * mvPosition;
-        // Billboard sprite size scaling with perspective distance
-        gl_PointSize = mix(20.0, 10.0, uPhase) * (10.0 / -mvPosition.z);
+        gl_PointSize = mix(20.0, 12.0, uPhase) * (15.0 / -mvPosition.z);
       }
     `,
     fragmentShader: `
@@ -72,8 +77,8 @@ export function Particles() {
     blending: THREE.AdditiveBlending
   }), [])
 
-  // Line segments for Phase 2 deep space dust streaks
-  const maxLines = isMobile ? 150 : 300
+  // Line segments for deep space velocity streaks (cruise phase)
+  const maxLines = isMobile ? 150 : 350
   const linesGeometry = useMemo(() => {
     const geo = new THREE.BufferGeometry()
     const positions = new Float32Array(maxLines * 6)
@@ -81,7 +86,7 @@ export function Particles() {
         const x = (Math.random() - 0.5) * 60
         const y = (Math.random() - 0.5) * 60
         const z = (Math.random() - 0.5) * 60
-        const len = 4 + Math.random() * 8
+        const len = 4 + Math.random() * 10
         positions[i * 6]     = x
         positions[i * 6 + 1] = y
         positions[i * 6 + 2] = z
@@ -97,36 +102,41 @@ export function Particles() {
     color: 0x88ccff,
     transparent: true,
     opacity: 0,
-    depthWrite: false
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
   }), [])
 
   useFrame((state) => {
     const p = useJourneyStore.getState().scrollProgress
     particlesMaterial.uniforms.uTime.value = state.clock.elapsedTime
 
-    if (p < 0.25) {
-      // Phase 1: Launch Earth
+    if (p < PHASE_PROGRESS.cruise.start) {
+      // PHASE 1: Launch - Fading launch smoke/steam
       particlesMaterial.uniforms.uPhase.value = 0
-      particlesMaterial.uniforms.uColor.value.set('#aaaaaa')
-      particlesMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(1, 0, p / 0.25)
+      particlesMaterial.uniforms.uColor.value.set('#888888')
+      particlesMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(1, 0, p / PHASE_PROGRESS.cruise.start)
       linesMaterial.opacity = 0
-    } else if (p < 0.55) {
-      // Phase 2: Cruise Deep Space
+    } else if (p < PHASE_PROGRESS.descent.start) {
+      // PHASE 2: Cruise - High speed velocity streaks
       particlesMaterial.uniforms.uOpacity.value = 0
-      linesMaterial.opacity = THREE.MathUtils.lerp(0, 0.4, (p - 0.25) / 0.1)
+      const cruiseT = (p - PHASE_PROGRESS.cruise.start) / (PHASE_PROGRESS.descent.start - PHASE_PROGRESS.cruise.start)
+      linesMaterial.opacity = THREE.MathUtils.lerp(0, 0.5, Math.min(cruiseT * 10, 1))
+      
       if (linesRef.current) {
-        linesRef.current.position.z += 1.5
+        linesRef.current.position.z += 2.0
         if (linesRef.current.position.z > 30) linesRef.current.position.z -= 60
       }
-    } else if (p < 0.8 && !isMobile) {
-      // Phase 3: Descent Mars (Sandstorm)
+    } else if (p < PHASE_PROGRESS.surface.start) {
+      // PHASE 3: Descent - Martian dust/sandstorms
       linesMaterial.opacity = 0
       particlesMaterial.uniforms.uPhase.value = 1
-      particlesMaterial.uniforms.uColor.value.set('#cc5500')
-      particlesMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(0, 0.8, Math.max(0, (p - 0.55) / 0.1))
+      particlesMaterial.uniforms.uColor.value.set('#ff6622')
+      const descentT = (p - PHASE_PROGRESS.descent.start) / (PHASE_PROGRESS.surface.start - PHASE_PROGRESS.descent.start)
+      particlesMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(0, 0.7, Math.min(descentT * 8, 1))
     } else {
-      // Phase 4: Exploration Surface
-      particlesMaterial.uniforms.uOpacity.value = 0
+      // PHASE 4: Surface - Near-zero atmospheric particles
+      particlesMaterial.uniforms.uOpacity.value = 0.05
+      particlesMaterial.uniforms.uColor.value.set('#ff9944')
       linesMaterial.opacity = 0
     }
   })
