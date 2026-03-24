@@ -34,7 +34,8 @@ export const BEATS = [
   { id: 26, vh: 2450, side: 'left', eyebrow: 'SCIENCE OPS — DAY 3', headline: 'The search begins.', body: 'Core samples drilled to 2 metres. The target: perchlorate-free subsurface deposits where ancient microbial life might have sheltered from ultraviolet radiation.', pills: ['2m core depth', 'UV shielded', 'Biosignature hunt'] },
   { id: 27, vh: 2570, side: 'right', eyebrow: 'SIGNAL DELAY — 20 MIN', headline: 'Earth is 20 minutes away.', body: 'A message sent home takes 20 minutes to arrive. The reply takes 20 more. You cannot have a conversation. You can only send a letter, and wait. Isolation is absolute.', pills: ['20 min delay', '226M km', 'Signal: weak'] },
   { id: 28, vh: 2670, side: 'left', eyebrow: 'NIGHT — SOL 8', headline: 'A pale blue dot.', body: 'In the Martian night sky, Earth is a blue-white star — brighter than any other, but small enough to cover with a fingertip. Everyone does it, eventually.', pills: ['Sol 8', 'Earth mag −2.5', 'Night temp −90°C'] },
-  { id: 29, vh: 2750, side: 'center', eyebrow: '', headline: 'The journey has only begun.', body: 'Surface operations are planned for 18 months. A second ship arrives in 26 months. Mars is no longer a destination. It is a home.', pills: [], variant: 'cta' }
+  { id: 29, vh: 2750, side: 'center', eyebrow: 'MISSION COMPLETE', headline: 'The journey has only begun.', body: 'Surface operations are planned for 18 months. A second ship arrives in 26 months. Mars is no longer a destination. It is a home.', pills: ['Sol 12', 'Colony Alpha', '226M km'] },
+  { id: 30, vh: 2900, side: 'center', eyebrow: 'EPILOGUE', headline: 'Mission Accomplished', body: 'Humanity has reached the Red Planet. From the first spark of invention to the dust of Isidis Planitia, our story is now written in the stars. The next chapter belongs to you.', pills: [], variant: 'cta' }
 ];
 
 export const TOTAL_VH = Math.max(...BEATS.map(b => b.vh)) + 200;

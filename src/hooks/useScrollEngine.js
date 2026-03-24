@@ -28,12 +28,20 @@ export function useScrollEngine() {
     }
     const req = requestAnimationFrame(raf)
 
+    let ticking = false
     const st = ScrollTrigger.create({
       trigger: '#scroll-container',
       start: 'top top',
       end: 'bottom bottom',
       onUpdate: (self) => {
-        setScrollProgress(self.progress)
+        // Optimized: Throttle state updates using rAF (Pillar 2: Performance Remediation)
+        if (!ticking) {
+          window.requestAnimationFrame(() => {
+            setScrollProgress(self.progress)
+            ticking = false
+          })
+          ticking = true
+        }
       }
     })
 

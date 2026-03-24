@@ -27,17 +27,56 @@ html, body {
   scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
 
-/* Base styles for the masked text-reveal effect */
-.headline-word {
-  will-change: transform;
+/* Performance Optimization: Promote heavy layers to compositor (Pillar 2b) */
+.glass-panel {
+  will-change: transform, opacity, backdrop-filter;
+  transform: translateZ(0); /* Force layer creation */
 }
 
-/* Hover effects for interactive UI cards */
-.pill-item {
-  transition: all 0.3s ease;
+.headline-word {
+  will-change: transform;
+  display: inline-block;
+  backface-visibility: hidden;
 }
+
+/* Optimized Animations: Only use compositor properties */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-safe-fade {
+  animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Hover effects optimized */
+.pill-item {
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+              background-color 0.3s ease, 
+              border-color 0.3s ease;
+}
+
 .pill-item:hover {
+  transform: translateY(-2px);
   background-color: rgba(255, 255, 255, 0.15);
   border-color: rgba(255, 255, 255, 0.4);
   color: white;
+}
+
+/* Smooth Scroll Support */
+html {
+  scroll-behavior: auto !important; /* Managed by Lenis */
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
