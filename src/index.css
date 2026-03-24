@@ -1,0 +1,28 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-space: "Space Grotesk", sans-serif;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: #000;
+  color: white;
+  overflow-x: hidden;
+  font-family: var(--font-space), system-ui, -apple-system, sans-serif;
+}
+
+/* Custom glitch animation mapped for robustness */
+@utility glitch {
+  animation: glitch 450ms ease-out forwards;
+}
+
+@keyframes glitch {
+  0% { clip-path: inset(0 0 95% 0); transform: translateX(0); }
+  25% { clip-path: inset(30% 0 50% 0); transform: translateX(-3px); }
+  50% { clip-path: inset(60% 0 20% 0); transform: translateX(3px); }
+  75% { clip-path: inset(80% 0 5% 0); transform: translateX(-2px); }
+  100% { clip-path: inset(0 0 0 0); transform: translateX(0); }
+}
